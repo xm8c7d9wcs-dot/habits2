@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Notion Habit Tracker</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      font-family: Arial;
+      max-width: 800px;
+      margin: auto;
+      padding: 20px;
+    }
+    input, button {
+      padding: 8px;
+      margin: 5px 0;
+    }
+    canvas {
+      margin-top: 30px;
+    }
+  </style>
+</head>
+<body>
+
+<h2>Notion Habit Tracker</h2>
+
+<input type="text" id="habitName" placeholder="Enter habit name" />
+<button onclick="addHabit()">Add Habit</button>
+
+<br><br>
+
+<input type="text" id="checkHabitName" placeholder="Habit name to check" />
+<button onclick="markComplete()">Mark Completed Today</button>
+
+<canvas id="habitChart"></canvas>
+
+<script>
+const NOTION_TOKEN = "YOUR_NOTION_TOKEN";
+const DATABASE_ID = "YOUR_DATABASE_ID";
+
+async function addHabit() {
+  const habit = document.getElementById("habitName").value;
+
+  await fetch("https://api.notion.com/v1/pages", {
+    method: "POST",
+    headers: {
+      "Authorization": "Bearer " + NOTION_TOKEN,
+      "Content-Type": "application/json",
+      "Notion-Version": "2022-06-28"
+    },
+    body: JSON.stringify({
+      parent: { database_id: DATABASE_ID },
+      properties: {
+        Habit: {
+          title: [{ text: { content: habit } }]
+        },
+        Date: {
+          date: { start: new Date().toISOString() }
+        },
+        Completed: {
+          checkbox: false
+        }
+      }
+    })
+  });
+
+  alert("Habit Added!");
+}
+
+async function markComplete() {
+  const habit = document.getElementById("checkHabitName").value;
+  const today = new Date().toISOString().split("T")[0];
+
+  const response = await fetch(`https://api.notion.com/v1/databases/${DATABASE_ID}/query`, {
+    method: "POST",
+    headers: {
+      "Authorization": "Bearer " + NOTION_TOKEN,
+      "Content-Type": "application/json",
+      "Notion-Version": "2022-06-28"
+    },
+    body: JSON.stringify({
+      filter: {
+        and: [
+          {
+            property: "Habit",
+            title: { equals: habit }
+          },
+          {
+            property: "Date",
+            date: { equals: today }
+          }
+        ]
+      }
+    })
+  });
+
+  const data = await response.json();
+  if (data.results.length > 0) {
+    const pageId = data.results[0].id;
+
+    await fetch(`https://api.notion.com/v1/pages/${pageId}`, {
+      method: "PATCH",
+      headers: {
+        "Authorization": "Bearer " + NOTION_TOKEN,
+        "Content-Type": "application/json",
+        "Notion-Version": "2022-06-28"
+      },
+      body: JSON.stringify({
+        properties: {
+          Completed: { checkbox: true }
+        }
+      })
+    });
+
+    alert("Habit marked completed!");
+  } else {
+    alert("No habit found for today.");
+  }
+
+  loadChart();
+}
+
+async function loadChart() {
+  const response = await fetch(`https://api.notion.com/v1/databases/${DATABASE_ID}/query`, {
+    method: "POST",
+    headers: {
+      "Authorization": "Bearer " + NOTION_TOKEN,
+      "Content-Type": "application/json",
+      "Notion-Version": "2022-06-28"
+    }
+  });
+
+  const data = await response.json();
+  const habits = {};
+
+  data.results.forEach(page => {
+    const habit = page.properties.Habit.title[0].plain_text;
+    const completed = page.properties.Completed.checkbox;
+
+    if (!habits[habit]) habits[habit] = 0;
+    if (completed) habits[habit]++;
+  });
+
+  const ctx = document.getElementById("habitChart").getContext("2d");
+  new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels: Object.keys(habits),
+      datasets: [{
+        label: "Completed Count",
+        data: Object.values(habits),
+        backgroundColor: "rgba(75,192,192,0.6)"
+      }]
+    }
+  });
+}
+
+loadChart();
+</script>
+
+</body>
+</html>
